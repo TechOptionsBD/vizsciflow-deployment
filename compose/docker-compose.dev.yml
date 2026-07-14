@@ -1,0 +1,105 @@
+# ============================================================================
+# vizsciflow — dev stack (source builds from the sibling service repos).
+#
+# Service order (postgres, redis, backend, celery, frontend) is identical to
+# docker-compose.prod.yml per the Deployment Standard. Relative paths resolve
+# from this file's directory (compose/), so ../../<repo> is a sibling of the
+# deployment repo and ../env/<env> is this repo's env dir.
+#
+# Network aliases keep the app's existing hostnames (vizsciflowdb,
+# vizsciflowredis, vizsciflow-backend) resolvable without touching app config.
+# ============================================================================
+services:
+  postgres:
+    image: postgres:13-alpine
+    container_name: vizsciflowdb
+    restart: on-failure
+    environment:
+      - POSTGRES_USER=${VIZSCIFLOW_DB_USER}
+      - POSTGRES_PASSWORD=${VIZSCIFLOW_DB_PASSWORD}
+      - POSTGRES_DB=biowl
+    volumes:
+      - ~/.docker/postgres:/var/lib/postgresql/data/
+    networks:
+      vizsciflownetwork:
+        aliases: [vizsciflowdb]
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+
+  redis:
+    image: redis:latest
+    container_name: vizsciflowredis
+    restart: on-failure
+    networks:
+      vizsciflownetwork:
+        aliases: [vizsciflowredis]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+
+  backend:
+    build:
+      context: ../../vizsciflow-backend
+      dockerfile: Dockerfile
+    image: ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-backend:${BACKEND_IMAGE_TAG:-latest}
+    container_name: vizsciflow-backend
+    restart: on-failure
+    command: >
+      sh -c "/home/venvs/.venv/bin/gunicorn -b :5000 --access-logfile - --error-logfile - manage:app"
+    environment:
+      - FLASK_CONFIG=development
+    volumes:
+      - ../../vizsciflow-backend/src:/home/vizsciflow/src
+      - ~/storage:/home/vizsciflow/storage
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../../vizsciflow-backend/.venvs:/home/venvs/users:rw
+      # App config (from_pyfile). Mounted, never baked into the image.
+      - ../env/dev/app.env:/home/vizsciflow/.env:ro
+    depends_on:
+      - postgres
+    networks:
+      vizsciflownetwork:
+        aliases: [vizsciflow-backend]
+    ports:
+      - "${BACKEND_DEBUG_PORT:-5001}:5000"
+
+  celery:
+    image: ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-backend:${BACKEND_IMAGE_TAG:-latest}
+    container_name: vizsciflowcelery
+    restart: on-failure
+    entrypoint: /home/venvs/.venv/bin/celery
+    command: -A app.jobs worker --loglevel=info
+    environment:
+      - FLASK_CONFIG=development
+    volumes:
+      - ../../vizsciflow-backend/src:/home/vizsciflow/src
+      - ~/storage:/home/vizsciflow/storage
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../../vizsciflow-backend/.venvs:/home/venvs/users:rw
+      - ../env/dev/app.env:/home/vizsciflow/.env:ro
+    depends_on:
+      - redis
+      - backend
+    networks:
+      - vizsciflownetwork
+
+  frontend:
+    build:
+      context: ../../vizsciflow-frontend
+      dockerfile: Dockerfile
+    image: ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-frontend:${FRONTEND_IMAGE_TAG:-latest}
+    container_name: vizsciflow-frontend
+    restart: on-failure
+    environment:
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY in env/dev/common.env}
+      - VIZSCIFLOW_BACKEND_URL=http://vizsciflow-backend:5000
+    depends_on:
+      - backend
+    networks:
+      - vizsciflownetwork
+    ports:
+      - "${FRONTEND_PORT:-5000}:5000"
+
+networks:
+  vizsciflownetwork:
+    name: vizsciflownetwork
+    external: true

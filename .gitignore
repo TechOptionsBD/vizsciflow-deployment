@@ -1,0 +1,11 @@
+# Active env files (contain real secrets) — never commit; templates live in env/examples/
+env/dev/
+env/staging/
+env/prod/
+
+# Generated / local
+logs/
+ssl/
+.smoke-venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,100 @@
+# ============================================================================
+# vizsciflow — prod/staging stack (pulls published images; no source builds).
+#
+# Service order matches docker-compose.dev.yml. No service publishes 80/443 or
+# an app port on the host: central-reverse-proxy owns the edge and routes
+# ${DOMAIN} to the frontend over the external central-proxy-net. Images come from
+# ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-<svc>:${<SVC>_IMAGE_TAG:-latest}.
+# ============================================================================
+services:
+  postgres:
+    image: postgres:13-alpine
+    container_name: vizsciflowdb
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${VIZSCIFLOW_DB_USER}
+      - POSTGRES_PASSWORD=${VIZSCIFLOW_DB_PASSWORD}
+      - POSTGRES_DB=biowl
+    volumes:
+      - vizsciflow-pgdata:/var/lib/postgresql/data/
+    networks:
+      vizsciflownetwork:
+        aliases: [vizsciflowdb]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${VIZSCIFLOW_DB_USER}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:latest
+    container_name: vizsciflowredis
+    restart: unless-stopped
+    volumes:
+      - vizsciflow-redisdata:/data
+    networks:
+      vizsciflownetwork:
+        aliases: [vizsciflowredis]
+
+  backend:
+    image: ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-backend:${BACKEND_IMAGE_TAG:-latest}
+    container_name: vizsciflow-backend
+    restart: unless-stopped
+    command: >
+      sh -c "/home/venvs/.venv/bin/gunicorn -b :5000 -w ${BACKEND_WORKERS:-4} --access-logfile - --error-logfile - manage:app"
+    environment:
+      - FLASK_CONFIG=production
+    volumes:
+      - ${VIZSCIFLOW_STORAGE_PATH:-vizsciflow-storage}:/home/vizsciflow/storage
+      - /var/run/docker.sock:/var/run/docker.sock
+      # App config (from_pyfile); provided at runtime, not baked into the image.
+      - ../env/${ENVIRONMENT:-prod}/app.env:/home/vizsciflow/.env:ro
+    depends_on:
+      - postgres
+    networks:
+      vizsciflownetwork:
+        aliases: [vizsciflow-backend]
+
+  celery:
+    image: ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-backend:${BACKEND_IMAGE_TAG:-latest}
+    container_name: vizsciflowcelery
+    restart: unless-stopped
+    entrypoint: /home/venvs/.venv/bin/celery
+    command: -A app.jobs worker --loglevel=info
+    environment:
+      - FLASK_CONFIG=production
+    volumes:
+      - ${VIZSCIFLOW_STORAGE_PATH:-vizsciflow-storage}:/home/vizsciflow/storage
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../env/${ENVIRONMENT:-prod}/app.env:/home/vizsciflow/.env:ro
+    depends_on:
+      - redis
+      - backend
+    networks:
+      - vizsciflownetwork
+
+  frontend:
+    image: ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-frontend:${FRONTEND_IMAGE_TAG:-latest}
+    container_name: vizsciflow-frontend
+    restart: unless-stopped
+    environment:
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY in env/${ENVIRONMENT:-prod}/common.env}
+      - VIZSCIFLOW_BACKEND_URL=http://vizsciflow-backend:5000
+    depends_on:
+      - backend
+    networks:
+      - vizsciflownetwork
+      # central-reverse-proxy routes ${DOMAIN} -> vizsciflow-frontend:5000
+      central-proxy-net:
+        aliases: [vizsciflow-frontend]
+
+networks:
+  vizsciflownetwork:
+    name: vizsciflownetwork
+  central-proxy-net:
+    external: true
+
+volumes:
+  vizsciflow-pgdata:
+  vizsciflow-redisdata:
+  vizsciflow-storage:
