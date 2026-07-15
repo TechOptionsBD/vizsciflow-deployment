@@ -83,7 +83,7 @@ services:
     depends_on:
       - backend
     networks:
-      - vizsciflownetwork
+      vizsciflownetwork:
       # central-reverse-proxy routes ${DOMAIN} -> vizsciflow-frontend:5000
       central-proxy-net:
         aliases: [vizsciflow-frontend]
