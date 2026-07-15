@@ -1,10 +1,11 @@
 # ============================================================================
-# vizsciflow — dev stack (source builds from the sibling service repos).
+# vizsciflow — dev stack (source builds from the service repos under ../vizsciflow/).
 #
 # Service order (postgres, redis, backend, celery, frontend) is identical to
 # docker-compose.prod.yml per the Deployment Standard. Relative paths resolve
-# from this file's directory (compose/), so ../../<repo> is a sibling of the
-# deployment repo and ../env/<env> is this repo's env dir.
+# from this file's directory (compose/), so ../../vizsciflow/<repo> points at the
+# service repos grouped under ~/projects/vizsciflow/ and ../env/<env> is this
+# repo's env dir.
 #
 # Network aliases keep the app's existing hostnames (vizsciflowdb,
 # vizsciflowredis, vizsciflow-backend) resolvable without touching app config.
@@ -38,7 +39,7 @@ services:
 
   backend:
     build:
-      context: ../../vizsciflow-backend
+      context: ../../vizsciflow/vizsciflow-backend
       dockerfile: Dockerfile
     image: ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-backend:${BACKEND_IMAGE_TAG:-latest}
     container_name: vizsciflow-backend
@@ -48,10 +49,10 @@ services:
     environment:
       - FLASK_CONFIG=development
     volumes:
-      - ../../vizsciflow-backend/src:/home/vizsciflow/src
+      - ../../vizsciflow/vizsciflow-backend/src:/home/vizsciflow/src
       - ~/storage:/home/vizsciflow/storage
       - /var/run/docker.sock:/var/run/docker.sock
-      - ../../vizsciflow-backend/.venvs:/home/venvs/users:rw
+      - ../../vizsciflow/vizsciflow-backend/.venvs:/home/venvs/users:rw
       # App config (from_pyfile). Mounted, never baked into the image.
       - ../env/dev/app.env:/home/vizsciflow/.env:ro
     depends_on:
@@ -71,10 +72,10 @@ services:
     environment:
       - FLASK_CONFIG=development
     volumes:
-      - ../../vizsciflow-backend/src:/home/vizsciflow/src
+      - ../../vizsciflow/vizsciflow-backend/src:/home/vizsciflow/src
       - ~/storage:/home/vizsciflow/storage
       - /var/run/docker.sock:/var/run/docker.sock
-      - ../../vizsciflow-backend/.venvs:/home/venvs/users:rw
+      - ../../vizsciflow/vizsciflow-backend/.venvs:/home/venvs/users:rw
       - ../env/dev/app.env:/home/vizsciflow/.env:ro
     depends_on:
       - redis
@@ -84,7 +85,7 @@ services:
 
   frontend:
     build:
-      context: ../../vizsciflow-frontend
+      context: ../../vizsciflow/vizsciflow-frontend
       dockerfile: Dockerfile
     image: ${DOCKERHUB_USERNAME:-ccikm}/vizsciflow-frontend:${FRONTEND_IMAGE_TAG:-latest}
     container_name: vizsciflow-frontend

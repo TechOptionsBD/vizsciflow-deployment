@@ -15,8 +15,8 @@ in `scripts/common.sh`.
 | `postgres` | `vizsciflowdb`        | `postgres:13-alpine` | |
 | `redis`    | `vizsciflowredis`     | `redis` | Celery broker/result |
 
-Source repos: [`../vizsciflow-frontend`](../vizsciflow-frontend),
-[`../vizsciflow-backend`](../vizsciflow-backend) (mapped in `repos/common.conf`).
+Source repos: [`../vizsciflow/vizsciflow-frontend`](../vizsciflow/vizsciflow-frontend),
+[`../vizsciflow/vizsciflow-backend`](../vizsciflow/vizsciflow-backend) (mapped in `repos/common.conf`).
 
 ## Layout
 
@@ -62,7 +62,7 @@ directly (debug only).
 
 ## Environments
 
-`dev` builds from the sibling source repos and publishes ports for local access.
+`dev` builds from the source repos under `../vizsciflow/` and publishes ports for local access.
 `staging`/`prod` pull `ccikm/vizsciflow-*` images, publish no host ports, and put
 the frontend on the external `central-proxy-net` so `central-reverse-proxy`
 routes `${DOMAIN}` to it. Service order is identical across both compose files
