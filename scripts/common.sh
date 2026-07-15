@@ -161,6 +161,86 @@ bootstrap_migrate() {
 bootstrap_seed()    { return 0; }
 bootstrap_cleanup() { return 0; }
 
+# ./deploy.sh create-admin [env] -> create/promote a system administrator.
+# VizSciFlow uses its OWN Flask auth (NOT TOAuth), so we override the toolkit's
+# default TOAuth flow: defining create_admin_hook() makes create-admin.sh
+# delegate entirely to us (it never calls get_toauth_service_container). The
+# biowl backend models RBAC via roles.permissions (Administrator == 0xff); we
+# create-or-find the user through the app's usermanager, then promote it to the
+# Administrator role. Idempotent — safe to re-run for the same email.
+create_admin_hook() {
+    local environment="${1:-dev}"
+    local container
+    container="$(get_container_name backend)"
+
+    if ! docker ps --format '{{.Names}}' | grep -qx "$container"; then
+        print_error "Backend container '$container' is not running — start the stack first: ./deploy.sh up $environment"
+        return 1
+    fi
+
+    echo "============================================================================"
+    echo "Create System Administrator ($environment) — $(get_project_name)"
+    echo "============================================================================"
+    local email username password
+    read -r  -p "Enter admin email: " email
+    read -r  -p "Enter admin username: " username
+    read -rs -p "Enter admin password: " password
+    echo ""
+    if [ -z "$email" ] || [ -z "$username" ] || [ -z "$password" ]; then
+        print_error "email, username and password are all required"
+        return 1
+    fi
+
+    local output
+    if ! output=$(docker exec \
+        -e _VSF_EMAIL="$email" \
+        -e _VSF_USERNAME="$username" \
+        -e _VSF_PASSWORD="$password" \
+        "$container" /home/venvs/.venv/bin/python -c '
+import os, sys
+from app import app, db
+from app.objectmodel.models.rdb import Role
+from app.managers.usermgr import usermanager
+
+email = os.environ["_VSF_EMAIL"]
+username = os.environ["_VSF_USERNAME"]
+password = os.environ["_VSF_PASSWORD"]
+
+with app.app_context():
+    try:
+        Role.insert_roles()  # idempotent: ensures the Administrator (0xff) role exists
+        admin_role = Role.query.filter_by(permissions=0xff).first()
+        if admin_role is None:
+            print("ERROR:Administrator role missing after insert_roles()", file=sys.stderr)
+            sys.exit(1)
+        user = usermanager.get_by_email(email)
+        action = "UPDATED"
+        if user is None:
+            # create_user() only constructs the model; we add + commit ourselves
+            user = usermanager.create_user(email=email, username=username, password=password)
+            action = "CREATED"
+        user.role = admin_role
+        user.confirmed = True
+        db.session.add(user)
+        db.session.commit()
+        print(action + ":id=" + str(user.id))
+    except Exception as e:
+        db.session.rollback()
+        print("ERROR:" + str(e), file=sys.stderr)
+        sys.exit(1)
+' 2>&1); then
+        print_error "Admin creation failed:"
+        echo "$output" >&2
+        return 1
+    fi
+
+    print_success "Administrator ready ($(echo "$output" | grep -E '^(CREATED|UPDATED):' | tail -1))"
+    echo "  Email:    $email"
+    echo "  Username: $username"
+    echo "  Login:    http://localhost:${FRONTEND_PORT:-5000}/"
+    return 0
+}
+
 # ./deploy.sh smoke [env] -> mandatory end-to-end smoke suite
 handle_project_command() {
     case "$1" in
